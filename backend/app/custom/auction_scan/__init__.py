@@ -275,6 +275,11 @@ class AuctionScanCollector(ExtCollector):
             raise RuntimeError(
                 "本地缺少历史日K成交量基准（前5日均量），无法计算竞价量比，请先同步日K数据"
             )
+        if stats.evaluated == 0 and stats.total_snapshots > 0 and stats.skipped_invalid > 0:
+            raise RuntimeError(
+                f"全市场竞价快照尚未就绪（共 {stats.total_snapshots} 条，有效量价 0 条，"
+                f"跳过无效 {stats.skipped_invalid} 条），拒绝写入空表，请稍后重试"
+            )
         msg = (
             f"扫描 {stats.evaluated} 只 (总快照 {stats.total_snapshots}), "
             f"命中 {stats.matched} 只 @ {context.target_date.isoformat()}"

@@ -226,6 +226,64 @@ def test_collector_fails_closed_when_local_kline_baseline_missing(tmp_path):
         ))
 
 
+def test_collector_fails_closed_when_all_snapshots_unsettled(tmp_path):
+    """09:25:00 抢跑时快照全量 volume=0/open=0 必须报错拒写空表，不能伪装成 0 行成功。"""
+    unsettled_snaps = [
+        {
+            "symbol": "000001.SZ",
+            "open": 0.0,
+            "last_price": 0.0,
+            "prev_close": 10.0,
+            "volume": 0.0,
+            "timestamp": _ts_ms(date(2026, 4, 15), 9, 25, 0),
+        },
+        {
+            "symbol": "600519.SH",
+            "open": None,
+            "last_price": 1500.0,
+            "prev_close": 1500.0,
+            "volume": 0.0,
+            "timestamp": _ts_ms(date(2026, 4, 15), 9, 25, 0),
+        },
+    ]
+    collector = auction_scan.AuctionScanCollector()
+    with pytest.raises(RuntimeError, match="尚未就绪"):
+        collector.collect(ExtCollectorContext(
+            api_version=BACKEND_EXTENSION_API_VERSION,
+            data_dir=tmp_path,
+            target_date=date(2026, 4, 15),
+            config_id=auction_scan.EXT_CONFIG_ID,
+            market=_StubMarket(
+                unsettled_snaps,
+                vol_ma5={"000001.SZ": 24_000.0, "600519.SH": 12_000.0},
+            ),
+        ))
+
+
+def test_market_access_vol_ma5_fallback_tolerates_extra_columns(tmp_path):
+    """不同日期 kline_daily 分区含额外列（如 quote_ts）时，Polars 回退扫描不得失败。"""
+    from app.extensions.market_access import CoreMarketAccess
+
+    d1 = tmp_path / "kline_daily" / "date=2026-04-10"
+    d2 = tmp_path / "kline_daily" / "date=2026-04-13"
+    d1.mkdir(parents=True, exist_ok=True)
+    d2.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(
+        {"symbol": ["000001.SZ"], "date": [date(2026, 4, 10)], "volume": [20_000.0]}
+    ).write_parquet(d1 / "part.parquet")
+    pl.DataFrame(
+        {
+            "symbol": ["000001.SZ"],
+            "date": [date(2026, 4, 13)],
+            "volume": [30_000.0],
+            "quote_ts": [1776063600000],
+        }
+    ).write_parquet(d2 / "part.parquet")
+
+    vol_map = CoreMarketAccess(tmp_path).get_vol_ma5_baseline(date(2026, 4, 14), lookback_days=5)
+    assert vol_map == {"000001.SZ": pytest.approx(25_000.0)}
+
+
 def test_collector_supports_custom_threshold_params(tmp_path):
     """同一采集器可通过 collector_params 复用不同高开/量比阈值方案。"""
     target = date(2026, 4, 15)

@@ -137,7 +137,10 @@ class CoreMarketAccess:
         if not parquet_files:
             return {}
         try:
-            lf = pl.scan_parquet([str(p) for p in parquet_files])
+            lf = pl.scan_parquet(
+                [str(p) for p in parquet_files],
+                extra_columns="ignore",
+            )
             df = (
                 lf.select(["symbol", "date", "volume"])
                 .with_columns(
